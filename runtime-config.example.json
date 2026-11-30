@@ -18,6 +18,7 @@
       "--port", "8188",
       "--input-directory", "D:\\Comfy-Desktop\\ComfyUI-Shared\\input",
       "--output-directory", "D:\\Comfy-Desktop\\ComfyUI-Shared\\output",
+      "--force-output-rerun",
       "--disable-auto-launch",
       "--enable-manager"
     ],

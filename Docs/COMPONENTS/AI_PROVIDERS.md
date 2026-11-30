@@ -6,6 +6,31 @@ subscriber-owned. This repository owns reusable provider execution and schedulin
 
 ## Worker/request interface
 
+### ComfyUI temporary capture
+
+New Zet graphs use `PreviewImage` and the native worker retrieves the `temp`
+artifact through `/history` and `/view`. It fsyncs and atomically replaces the
+result image, then writes successful result manifests before cleaning the one
+temporary file it captured. Other output images are not deleted without capture.
+Capture/publication failures retain originals; cleanup failures retain a saved
+success. Prompt identity, submission guards and immutable envelopes are unchanged.
+
+The scheduler supplies `AI_PROXY_COMFYUI_TEMP_DIR` only to admitted file work
+using its owned managed ComfyUI. It resolves this root from trusted runtime
+configuration and clears inherited values for other workers. The retained Zet
+file worker also uses this root for its HTTP capture. The shared
+[artifact helper](../../file_proxy/comfyui_artifacts.py) checks containment,
+non-link paths and captured bytes; HTTP archival uses the same proxy helper.
+Unowned backends and `once` do not get managed filesystem cleanup.
+
+Configure managed ComfyUI with `--force-output-rerun` before cleanup is enabled,
+so repeated cached graphs regenerate their output files. Restart the proxy and
+its owned ComfyUI after active work settles to load code and arguments. See
+[HTTP archival](HTTP_TRANSPORT.md#archival-and-restart) and
+[ADR 0008](../DECISIONS/0008-comfyui-temporary-output.md).
+
+### Request payload
+
 [ai_worker.py](../../file_proxy/ai_worker.py) is a one-job CLI:
 `python3 -m file_proxy.ai_worker --provider codex|ollama|comfyui --job-dir <folder>`.
 Registrations are trusted local argv, with `shell=False`; jobs cannot choose commands

@@ -305,7 +305,18 @@ def run_comfyui(root, request, output, upstream):
             if not images:
                 raise ValueError("ComfyUI returned no output image")
             with urlopen(upstream + "/view?" + urlencode(images[-1]), timeout=60) as response:
-                output.write_bytes(response.read())
+                contents = response.read()
+            if not contents:
+                raise ValueError("ComfyUI returned an empty output image")
+            temporary = output.with_name("." + output.name + "-" + uuid4().hex)
+            try:
+                with temporary.open("wb") as handle:
+                    handle.write(contents)
+                    handle.flush()
+                    os.fsync(handle.fileno())
+                os.replace(temporary, output)
+            finally:
+                temporary.unlink(missing_ok=True)
             return {"provider": "comfyui", "effective_model": request["model"], "prompt_id": prompt_id}
         time.sleep(1)
     raise TimeoutError("ComfyUI settlement timed out; submission identity retained")
@@ -374,6 +385,15 @@ def execute(root: Path, provider: str, *, codex=None, ollama=None, comfyui=None)
         write_json(Path(local).with_suffix(".result.json"), result)
     write_json(root / "answer_manifest.json", result)
     write_json(root / "ai_result.json", result)
+    if provider == "comfyui" and result["status"] == "SUCCESS" and os.environ.get("AI_PROXY_COMFYUI_TEMP_DIR"):
+        from .comfyui_artifacts import remove_captured_artifact
+        try:
+            history = json.loads((root / "comfyui_history.json").read_text(encoding="utf-8"))
+            images = [image for value in history.get("outputs", {}).values() for image in value.get("images", [])]
+            if images and images[-1].get("type") == "temp":
+                remove_captured_artifact(Path(os.environ["AI_PROXY_COMFYUI_TEMP_DIR"]), images[-1], output)
+        except (OSError, ValueError, TypeError, AttributeError):
+            pass
     return result["status"] == "SUCCESS"
 
 

@@ -20,6 +20,7 @@ from urllib.parse import urlsplit
 from .models import InvalidJob, JobManifest, JobNotReady, ProxyResult, QueueJob, iso_utc, utc_now
 from .registry import Registry
 from .scheduler import HttpQueue
+from .comfyui_artifacts import managed_artifact_root
 from .backend import BackendManager, BackendUnavailable
 from .validation import FileValidationCache, build_file_inventory, find_link_like, is_link_like, remove_link_like, validate_job_folder
 from .storage_health import StorageHealth, StorageUnavailable
@@ -689,6 +690,7 @@ class Proxy:
     def _process_file_job(
         self,
         selected: QueueJob | tuple[Path, str, str, str],
+        comfyui_temp_root: Path | None = None,
     ) -> Path | None:
         if isinstance(selected, tuple):
             return self._invalid(*selected)
@@ -698,12 +700,12 @@ class Proxy:
         with self._scan_guard:
             self._active_jobs.add(identity)
         try:
-            return self._execute_file_job(selected)
+            return self._execute_file_job(selected, comfyui_temp_root=comfyui_temp_root)
         finally:
             with self._scan_guard:
                 self._active_jobs.discard(identity)
 
-    def _execute_file_job(self, selected: QueueJob) -> Path | None:
+    def _execute_file_job(self, selected: QueueJob, *, comfyui_temp_root: Path | None = None) -> Path | None:
         self.storage.require("queue")
         if isinstance(selected, tuple):
             return self._invalid(*selected)
@@ -787,6 +789,7 @@ class Proxy:
                     **os.environ,
                     "AI_PROXY_OLLAMA_UPSTREAM": self.ollama_upstream,
                     "AI_PROXY_COMFYUI_UPSTREAM": self.comfyui_upstream,
+                    "AI_PROXY_COMFYUI_TEMP_DIR": str(comfyui_temp_root) if comfyui_temp_root else "",
                     "AI_PROXY_CURRENT_RESOURCE_KEY": manifest.resource_key or "",
                     "AI_PROXY_NEXT_JOB_PRESENT": "1" if next_job_present else "0",
                     "AI_PROXY_NEXT_RESOURCE_KEY": next_resource_key,
@@ -1195,7 +1198,10 @@ class Proxy:
                     self.logger(f"Filesystem worker is held: {exc}")
                     await http_queue.wait(poll_seconds)
                     continue
-            worker_task = asyncio.create_task(asyncio.to_thread(self._process_file_job, selected))
+            temp_root = (managed_artifact_root(backend_manager.config, "temp")
+                         if backend_manager and backend_manager.ownership == "proxy" and file_backend == "comfyui"
+                         else None)
+            worker_task = asyncio.create_task(asyncio.to_thread(self._process_file_job, selected, temp_root))
             try:
                 restart_request = self._execution_path(selected.manifest.subscriber_id, selected.manifest.job_id).with_suffix(".ollama-restart.json") if isinstance(selected, QueueJob) else None
                 while not worker_task.done():

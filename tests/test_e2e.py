@@ -443,7 +443,7 @@ def test_reasoning_policy_reload_and_preservation_through_http(tmp_path: Path) -
 def test_comfyui_settlement_handoff_and_cached_result_survive_restart(tmp_path: Path) -> None:
     async def scenario() -> None:
         comfy_port = unused_port()
-        output_dir, runtime_dir = tmp_path / "output", tmp_path / "runtime"
+        output_dir, runtime_dir = tmp_path / "temp", tmp_path / "runtime"
         output_dir.mkdir()
         input_dir = tmp_path / "input"
         input_dir.mkdir()
@@ -451,7 +451,7 @@ def test_comfyui_settlement_handoff_and_cached_result_survive_restart(tmp_path: 
         comfy_script = tmp_path / "fake_comfy.py"
         comfy_script.write_text(
             "import argparse, http.server, json, pathlib\n"
-            "p=argparse.ArgumentParser(); p.add_argument('--port',type=int,required=True); p.add_argument('--input-directory',required=True); p.add_argument('--output-directory',required=True); p.add_argument('--history-gate',required=True); p.add_argument('--prompt-marker',required=True); a=p.parse_args()\n"
+            "p=argparse.ArgumentParser(); p.add_argument('--port',type=int,required=True); p.add_argument('--input-directory',required=True); p.add_argument('--output-directory',required=True); p.add_argument('--temp-directory'); p.add_argument('--force-output-rerun',action='store_true'); p.add_argument('--history-gate',required=True); p.add_argument('--prompt-marker',required=True); a=p.parse_args()\n"
             "class H(http.server.BaseHTTPRequestHandler):\n"
             " def log_message(self,*args): pass\n"
             " def send(self,body,kind='application/json'):\n"
@@ -460,7 +460,7 @@ def test_comfyui_settlement_handoff_and_cached_result_survive_restart(tmp_path: 
             "  if self.path=='/queue': self.send({'queue_running':[],'queue_pending':[]})\n"
             "  elif self.path.startswith('/history/'):\n"
             "   pid=self.path.rsplit('/',1)[1]; gate=pathlib.Path(a.history_gate); output=pathlib.Path(a.output_directory)/'render.png'\n"
-            "   self.send({pid:{'status':{'completed':True,'status_str':'success'},'outputs':{'1':{'images':[{'filename':'render.png','subfolder':'','type':'output'}]}}}} if gate.exists() else {})\n"
+            "   self.send({pid:{'status':{'completed':True,'status_str':'success'},'outputs':{'1':{'images':[{'filename':'render.png','subfolder':'','type':'temp'}]}}}} if gate.exists() else {})\n"
             "  elif self.path.startswith('/view'):\n"
             "   self.send((pathlib.Path(a.output_directory)/'render.png').read_bytes(),'image/png')\n"
             "  elif self.path.startswith('/object_info'): self.send({'CheckpointLoaderSimple':{'input':{'required':{'ckpt_name':[['tiny.safetensors']]}}}})\n"
@@ -487,7 +487,7 @@ def test_comfyui_settlement_handoff_and_cached_result_survive_restart(tmp_path: 
         ollama_runner, ollama_port = await start_server(ollama_app)
         comfy_config = ManagedComfyUIConfig(
             enabled=True, executable=sys.executable, script=str(comfy_script),
-            arguments=("--port", str(comfy_port), "--input-directory", str(input_dir), "--output-directory", str(output_dir), "--history-gate", str(settlement), "--prompt-marker", str(prompt_marker)),
+            arguments=("--port", str(comfy_port), "--input-directory", str(input_dir), "--output-directory", str(output_dir), "--temp-directory", str(tmp_path), "--force-output-rerun", "--history-gate", str(settlement), "--prompt-marker", str(prompt_marker)),
             working_directory=str(tmp_path), upstream=f"http://127.0.0.1:{comfy_port}",
             startup_deadline_seconds=5, startup_cooldown_seconds=0, idle_shutdown_seconds=0.1, shutdown_deadline_seconds=2,
         )
@@ -537,7 +537,7 @@ def test_comfyui_settlement_handoff_and_cached_result_survive_restart(tmp_path: 
                 assert await ollama_response.json() == {"done": True}
                 await wait_for(lambda: manager.status()["pid"] is None, description="managed ComfyUI stopped before Ollama work")
                 assert not output.exists()
-                cached_path = state.store.artifact(prompt_id, "render.png", "", "output")
+                cached_path = state.store.artifact(prompt_id, "render.png", "", "temp")
                 assert cached_path is not None and cached_path.read_bytes() == b"small controlled image"
                 assert state.store.history(prompt_id) is not None
 
@@ -551,9 +551,9 @@ def test_comfyui_settlement_handoff_and_cached_result_survive_restart(tmp_path: 
                 state, task = await start_runtime()
                 async with client.get(f"http://127.0.0.1:{comfy_listener}/history/{prompt_id}") as history:
                     assert json.loads(await history.read())[prompt_id]["status"]["status_str"] == "success"
-                async with client.get(f"http://127.0.0.1:{comfy_listener}/view", params={"filename": "render.png", "prompt_id": prompt_id}) as view:
+                async with client.get(f"http://127.0.0.1:{comfy_listener}/view", params={"filename": "render.png", "type": "temp", "prompt_id": prompt_id}) as view:
                     assert await view.read() == b"small controlled image"
-                assert state.store is not None and state.store.artifact(prompt_id, "render.png", "", "output") is not None
+                assert state.store is not None and state.store.artifact(prompt_id, "render.png", "", "temp") is not None
         finally:
             if task is not None:
                 task.cancel()

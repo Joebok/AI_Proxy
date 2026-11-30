@@ -759,6 +759,15 @@ accept `AI_PROXY_HTTP_HOST`, `AI_PROXY_OLLAMA_UPSTREAM`,
 memory-only and are never replayed. Accepted lifecycle outcomes and archived
 ComfyUI results are durable in the configured local runtime directory.
 
+Zet's new ComfyUI graphs use `PreviewImage` for full-size temporary PNG output.
+Native file jobs and HTTP archival clean their captured managed originals after
+successful result publication. HTTP results remain retrievable from the proxy
+cache. Include `--force-output-rerun` in managed ComfyUI arguments, as shown in
+`runtime-config.example.json`, so identical later jobs regenerate cleaned files.
+Restart the proxy after active work settles to load code/configuration changes.
+External/unowned files are not cleaned. See
+[temporary capture](Docs/COMPONENTS/AI_PROVIDERS.md#comfyui-temporary-capture).
+
 The runtime also writes body-free HTTP stream diagnostics as daily JSONL files
 under `request-diagnostics`. Records include request identity, elapsed time,
 upstream status, streamed byte/chunk counts, and the terminal transport reason;

@@ -83,6 +83,14 @@ against the config file's directory, or current working directory without a
 config. Managed `arguments` strings are not expanded/resolved by `resolved`;
 prefer absolute input/output paths. No `${NAME}` expansion for runtime JSON.
 
+For captured temporary output, managed arguments include `--force-output-rerun`.
+Temporary artifact roots follow ComfyUI's `--temp-directory` (which appends
+`temp`), then `--base-directory`, then the configured script's directory.
+The scheduler-controlled `AI_PROXY_COMFYUI_TEMP_DIR` worker environment value
+is populated only for owned managed ComfyUI file work; payloads cannot choose it.
+No envelope version or persistent record schema changes are required. See
+[native temporary capture](COMPONENTS/AI_PROVIDERS.md#comfyui-temporary-capture).
+
 CLI explicit limits override config for streak, settlement timeout, admitted
 request count, buffered body bytes, and queue wait. `--comfyui-upstream` overrides
 the nested upstream; `--external-comfyui` disables managed ownership **after**

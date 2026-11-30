@@ -83,10 +83,21 @@ never use response close alone as the slot-release condition.
 `_archive_completion` evicts eligible old data, extracts standard filename records
 from output node lists (`output`/`temp` only), fetches each via `/view`, writes a
 bounded `.partial` file, renames it, registers metadata, and only then stores history.
-Successful history may delete original managed output duplicates: only with
-proxy-owned enabled backend, nonempty cached file, and a resolved file beneath
-configured `--output-directory`. External originals and `temp` files are not
-deleted by that cleanup path. This differs from the retained older integration note.
+After successful history is durably published, cleanup may delete original
+managed `output` or `temp` duplicates. It requires an enabled proxy-owned backend,
+a nonempty captured file, a contained non-link source path and identical bytes.
+[comfyui_artifacts.py](../../file_proxy/comfyui_artifacts.py) resolves roots from
+managed launch arguments or the configured script directory. ComfyUI appends
+`temp` to `--temp-directory`; without that flag it uses `<base-directory>/temp`
+or the source-tree `temp`. Cleanup never sweeps a directory or deletes unowned
+external files. Failed capture/publication preserves originals. This supersedes
+the retained older integration note's never-delete-originals claim.
+
+Zet emits `PreviewImage` for new graphs. The managed runtime must include
+`--force-output-rerun` so repeated graphs regenerate cleaned temporary outputs
+while reusing upstream inference caches. The example runtime includes the flag;
+older ComfyUI versions without it must be updated before enabling this policy.
+See [temporary output ADR](../DECISIONS/0008-comfyui-temporary-output.md).
 
 Archive errors record `archive_failed` and cache error; failed upstream history
 can still be archived and retrieved. Cache-backed keyed history/view and durable
