@@ -20,6 +20,7 @@ from urllib.parse import urlsplit
 from .models import InvalidJob, JobManifest, JobNotReady, ProxyResult, QueueJob, iso_utc, utc_now
 from .registry import Registry
 from .scheduler import HttpQueue
+from .activity import JobActivity
 from .comfyui_artifacts import managed_artifact_root
 from .backend import BackendManager, BackendUnavailable
 from .validation import FileValidationCache, build_file_inventory, find_link_like, is_link_like, remove_link_like, validate_job_folder
@@ -160,6 +161,7 @@ class Proxy:
         self.codex_models = codex_models
         self._active_jobs: set[tuple[str, str]] = set()
         self._scan_guard = threading.RLock()
+        self.activity = JobActivity()
         self.ollama_upstream = "http://127.0.0.1:11434"
         self.comfyui_upstream = "http://127.0.0.1:8188"
         self.logger = logger or (lambda _message: None)
@@ -540,6 +542,7 @@ class Proxy:
             item.manifest.subscriber_id,
             item.manifest.job_id,
         ))
+        self.activity.files(bool(present))
         return jobs, invalid
 
     def _select_file_job(
@@ -699,11 +702,13 @@ class Proxy:
         identity = (selected.manifest.subscriber_id, selected.manifest.job_id)
         with self._scan_guard:
             self._active_jobs.add(identity)
+        self.activity.job(identity, True)
         try:
             return self._execute_file_job(selected, comfyui_temp_root=comfyui_temp_root)
         finally:
             with self._scan_guard:
                 self._active_jobs.discard(identity)
+            self.activity.job(identity, False)
 
     def _execute_file_job(self, selected: QueueJob, *, comfyui_temp_root: Path | None = None) -> Path | None:
         self.storage.require("queue")
@@ -990,6 +995,7 @@ class Proxy:
                 last_blocked = None
                 last_health_state = None
                 last_health = 0.0
+                last_activity = -1
                 while not stop.is_set():
                     unsettled = self._local_admission_blocked()
                     blocked = unsettled or bool(self._orphan_count())
@@ -998,7 +1004,11 @@ class Proxy:
                     with self._scan_guard:
                         active = any(job_id == guard_job for _, job_id in self._active_jobs)
                     health = "busy" if guard_job and active else "attention" if blocked else "ready"
-                    if blocked != last_blocked or health != last_health_state or time.monotonic() - last_health >= 30:
+                    with self.activity.lock:
+                        activity = self.activity.snapshot(blocked)
+                        activity_revision = self.activity.revision
+                    if (blocked != last_blocked or health != last_health_state
+                            or activity_revision != last_activity or time.monotonic() - last_health >= 30):
                         try:
                             _write_json_atomic(self.control_root / "execution_status.json", {
                                 "local_execution_blocked": blocked,
@@ -1006,10 +1016,11 @@ class Proxy:
                                            "A surviving worker still owns local execution; waiting for it to finish." if blocked else ""),
                                 "health": health, "active_job": guard_job if active else "",
                                 "observed_at": iso_utc(utc_now()),
-                                "cloud_concurrency": self.cloud_concurrency})
+                                "cloud_concurrency": self.cloud_concurrency, **activity})
                             last_blocked = blocked
                             last_health_state = health
                             last_health = time.monotonic()
+                            last_activity = activity_revision
                         except OSError as exc:
                             self.logger(f"Unable to publish execution status: {exc}")
                     for identity, future in list(pending.items()):
@@ -1021,6 +1032,7 @@ class Proxy:
                             del pending[identity]
                     try:
                         if not self._queue_ready():
+                            self.activity.files(None)
                             stop.wait(max(0.01, poll_seconds))
                             continue
                         jobs, _ = self._scan()
@@ -1032,6 +1044,7 @@ class Proxy:
                                 continue
                             pending[identity] = pool.submit(self._process_file_job, job)
                     except OSError as exc:
+                        self.activity.files(None)
                         self.logger(f"Cloud queue unavailable: {exc}")
                     stop.wait(max(0.01, poll_seconds))
                 for future in pending.values():
@@ -1080,6 +1093,7 @@ class Proxy:
         backend_manager: BackendManager | None = None,
         ollama_upstream: str | None = None,
     ) -> None:
+        http_queue.activity = self.activity
         cloud = self.cloud_dispatch(poll_seconds)
         cloud.__enter__()
         try:

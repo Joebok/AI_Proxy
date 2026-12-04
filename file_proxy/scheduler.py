@@ -31,6 +31,7 @@ class HttpQueue:
         self._jobs: deque[HttpJob] = deque()
         self._changed = asyncio.Event()
         self._closed = False
+        self.activity = None
         self.max_resource_streak = max_resource_streak
         self.oldest_override_seconds = oldest_override_seconds
         self._resource_key: str | None = None
@@ -51,6 +52,8 @@ class HttpQueue:
             enqueued_wall_time=time.time(),
         )
         self._jobs.append(job)
+        if self.activity:
+            self.activity.job("http:" + job.request_id, True)
         self._changed.set()
         return job
 
@@ -127,12 +130,16 @@ class HttpQueue:
         }
 
     def cancel(self, job: HttpJob) -> None:
+        if self.activity:
+            self.activity.job("http:" + job.request_id, False)
         job.cancelled = True
         if not job.finished.done():
             job.finished.set_result(None)
         self._changed.set()
 
     def finish(self, job: HttpJob) -> None:
+        if self.activity:
+            self.activity.job("http:" + job.request_id, False)
         if not job.finished.done():
             job.finished.set_result(None)
         self._changed.set()
@@ -149,6 +156,8 @@ class HttpQueue:
     def close(self) -> None:
         self._closed = True
         for job in self._jobs:
+            if self.activity:
+                self.activity.job("http:" + job.request_id, False)
             job.cancelled = True
             if not job.started.done():
                 job.started.set_result(None)

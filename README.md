@@ -1,5 +1,11 @@
 # File Job Proxy
 
+Subscribers can read compact global activity from
+`File_Proxy/Control/execution_status.json` to trigger opportunistic work after an
+idle interval. Check the heartbeat and the additive busy/idle fields; missing or
+unknown evidence must defer work. This does not reserve execution capacity. See
+the [activity contract](Docs/DATA_MODEL.md#compact-job-activity).
+
 File Job Proxy is a standalone Python 3 transport for running application-owned
 workers on a designated machine. Applications subscribe by registering trusted
 local worker commands, publishing self-contained job envelopes, and harvesting

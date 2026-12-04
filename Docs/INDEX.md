@@ -1,5 +1,9 @@
 # Agent knowledge index
 
+[Compact activity ADR](DECISIONS/0009-compact-job-activity.md) and
+[activity data contract](DATA_MODEL.md#compact-job-activity) own the additive idle
+evidence published for opportunistic subscriber work.
+
 Read selectively: start with the row matching the task, follow its source links,
 and inspect the corresponding tests. Code and tests define current behavior;
 documentation records verified structure and explicitly labeled gaps.

@@ -1,5 +1,12 @@
 # Shared execution scheduling
 
+The existing dispatcher publishes compact global activity for subscribers through
+`Control/execution_status.json`. `JobActivity` records worker and HTTP lifecycle
+boundaries, including jobs shorter than a subscriber's poll interval. Existing
+file scans supply waiting-work evidence. This does not change admission, affinity,
+priority, or non-preemptive execution. See the
+[activity contract](../DATA_MODEL.md#compact-job-activity).
+
 ## Responsibility and terms
 
 [engine.py](../../file_proxy/engine.py) selects filesystem jobs and arbitrates

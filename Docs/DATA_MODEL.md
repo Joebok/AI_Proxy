@@ -1,5 +1,23 @@
 # Data, configuration, and ownership
 
+## Compact job activity
+
+`File_Proxy/Control/execution_status.json` retains its health and heartbeat fields,
+and adds `jobs_busy` (boolean, or null when unknown) and `idle_since` (UTC timestamp
+only when known idle, otherwise null). The clock covers all subscribers and both
+execution lanes, plus queued HTTP work through completion/settlement. Queued file
+folders keep activity busy until the existing scan observes them gone; incomplete
+asks are conservatively busy. Bypass metadata/status requests do not count.
+
+[`JobActivity`](../file_proxy/activity.py) tracks lifecycle events in memory; the
+existing dispatcher publishes changes promptly and retains the 30-second
+`observed_at` heartbeat when unchanged. Initial reconciliation, queue outages,
+unresolved ownership, and restart establish no usable prior idle interval. No
+history is reconstructed. Subscribers must check heartbeat freshness and both
+activity fields; an older proxy missing them provides no idle evidence. This is
+advisory evidence, not a capacity reservation. See
+[ADR 0009](DECISIONS/0009-compact-job-activity.md).
+
 Definitions in [models.py](../file_proxy/models.py), [runtime.py](../file_proxy/runtime.py),
 [http_proxy.py](../file_proxy/http_proxy.py), and [store.py](../file_proxy/store.py)
 are authoritative. This document explains contracts and lifecycle without copying

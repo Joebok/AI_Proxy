@@ -1,5 +1,11 @@
 # System contracts
 
+Global idle evidence must account for both file execution lanes and queued HTTP
+jobs through settlement. Unknown/recovering execution cannot publish a usable
+idle timestamp; bypass metadata reads cannot reset it. This compact status does
+not reserve execution capacity or authorize replay. See
+[ADR 0009](DECISIONS/0009-compact-job-activity.md).
+
 These contracts are supported by implementation/tests or the existing subscriber
 integration agreement. Operational requirements are labeled where enforcement is
 outside the proxy. A test reference is a verification target, not a claim that
